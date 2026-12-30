@@ -157,6 +157,7 @@
             <div class="form-group">
                 <label>Dataset File (CSV)</label>
                 <input type="file" id="fileInput" accept=".csv" onchange="parseColumns()">
+                <div style="font-size: 10px; color: #64748b;">Mặc định: BTCUSDT 15m (96.613 nến) trên server</div>
             </div>
             <div class="form-group">
                 <label>Target Variable</label>
@@ -164,7 +165,7 @@
                     <option value="open">open</option>
                     <option value="high">high</option>
                     <option value="low">low</option>
-                    <option value="close">close</option>
+                    <option value="close" selected>close</option>
                     <option value="volume">volume</option>
                 </select>
             </div>
@@ -197,6 +198,7 @@
             </div>
 
             <button class="btn-primary" id="runBtn" onclick="runForecast()">▶ Run Forecast</button>
+            <div id="statusNotice" style="display:none; font-size:11px; padding:6px 8px; border-radius:6px; line-height:1.35;"></div>
 
             <div class="section-header" style="margin-top: 8px;">2. Performance Metrics</div>
             <div class="metrics-grid">
@@ -443,6 +445,41 @@
 
         let uploadedFileKey = '';
 
+        function showStatusNotice(msg, isError = false) {
+            const box = document.getElementById('statusNotice');
+            if (!box) return;
+            if (!msg) {
+                box.style.display = 'none';
+                box.innerText = '';
+                return;
+            }
+            box.style.display = 'block';
+            box.style.background = isError ? '#fef2f2' : '#eef2ff';
+            box.style.color = isError ? '#b91c1c' : '#3730a3';
+            box.style.border = isError ? '1px solid #fecaca' : '1px solid #c7d2fe';
+            box.innerText = msg;
+        }
+
+        async function prepareCsvForUpload(file) {
+            // Với tệp CSV lớn (>20MB như BTCUSDT_1m_5M_rows.csv 157MB), trích dòng tiêu đề + 4MB cuối mới nhất
+            // (~55.000 nến gần nhất) ngay trên trình duyệt để gửi siêu nhanh và không vượt giới hạn 32MB.
+            const MAX_DIRECT_BYTES = 20 * 1024 * 1024;
+            if (file.size <= MAX_DIRECT_BYTES) {
+                return file;
+            }
+            const headText = await file.slice(0, 4096).text();
+            const firstNl = headText.indexOf('\n');
+            const headerLine = firstNl !== -1 ? headText.slice(0, firstNl + 1) : headText + '\n';
+
+            const TAIL_BYTES = 4 * 1024 * 1024;
+            const tailText = await file.slice(Math.max(0, file.size - TAIL_BYTES)).text();
+            const cutIdx = tailText.indexOf('\n');
+            const cleanTail = cutIdx !== -1 ? tailText.slice(cutIdx + 1) : tailText;
+            const mb = (file.size / (1024 * 1024)).toFixed(0);
+            showStatusNotice(`Tệp lớn (${mb} MB) → tự trích 4 MB nến gần nhất (~55.000 dòng) để dự báo nhanh.`, false);
+            return new File([headerLine + cleanTail], file.name, { type: 'text/csv' });
+        }
+
         async function parseColumns() {
             const fileField = document.getElementById('fileInput');
             const file = fileField.files[0];
@@ -451,9 +488,11 @@
             const runBtn = document.getElementById('runBtn');
             runBtn.disabled = true;
             runBtn.innerText = '⏳ Đang nạp CSV...';
+            showStatusNotice('');
             try {
+                const uploadFile = await prepareCsvForUpload(file);
                 const formData = new FormData();
-                formData.append('file', file);
+                formData.append('file', uploadFile);
 
                 const res = await fetch('/parse_columns', { method: 'POST', body: formData });
                 const data = await res.json();
@@ -470,7 +509,11 @@
                         if (col.toLowerCase() === 'close') opt.selected = true;
                         select.appendChild(opt);
                     });
+                } else {
+                    showStatusNotice(data.error || `Không đọc được tệp CSV (HTTP ${res.status})`, true);
                 }
+            } catch (err) {
+                showStatusNotice(`Lỗi nạp tệp CSV: ${err.message}`, true);
             } finally {
                 runBtn.disabled = false;
                 runBtn.innerText = '▶ Run Forecast';
@@ -505,12 +548,13 @@
 
             try {
                 const formData = new FormData();
-                // Chỉ gửi tệp CSV nếu chưa được tải sẵn qua /parse_columns (tránh upload lặp 8-165MB!)
+                // Chỉ gửi tệp CSV nếu chưa được tải sẵn qua /parse_columns (tự cắt 4MB cuối nếu file >20MB)
                 const file = fileField.files[0];
                 if (file) {
                     const currentKey = `${file.name}_${file.size}_${file.lastModified}`;
                     if (currentKey !== uploadedFileKey) {
-                        formData.append('file', file);
+                        const uploadFile = await prepareCsvForUpload(file);
+                        formData.append('file', uploadFile);
                     }
                 }
                 formData.append('input_len', document.getElementById('inputLen').value);
@@ -522,8 +566,12 @@
                 const res = await fetch('/predict', { method: 'POST', body: formData });
                 const data = await res.json();
                 if (!res.ok || data.success === false) {
+                    showStatusNotice(data.error || `Lỗi dự báo (HTTP ${res.status})`, true);
                     console.warn('Predict error:', data.error || res.status);
                     return;
+                }
+                if (!file || file.size <= 20 * 1024 * 1024) {
+                    showStatusNotice('');
                 }
                 if (file) {
                     uploadedFileKey = `${file.name}_${file.size}_${file.lastModified}`;
