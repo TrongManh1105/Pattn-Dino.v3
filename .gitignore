@@ -18,6 +18,7 @@ checkpoints/
 datasets/
 *.parquet
 *.csv
+!BTCUSDT_15m_private.csv
 !dataset/example_sample.csv
 *.log
 runs/

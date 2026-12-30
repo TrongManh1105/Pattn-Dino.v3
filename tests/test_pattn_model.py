@@ -65,6 +65,39 @@ class TestPAttnModel:
         mean_pred = pred[0, :, 3].mean().item()  # close price
         assert 50000.0 < mean_pred < 80000.0, f"Predicted price {mean_pred} is out of expected scale"
 
+    def test_dinov3_rope_layer_dispatch(self, model):
+        """Verify DINOv3Backbone passes 1D RoPE (cos, sin) matching [seq_len, head_dim] to HF DINOv3 layers"""
+        captured = {}
+
+        class _FakeDINOv3Layer(torch.nn.Module):
+            def forward(self, hidden_states, position_embeddings=None):
+                captured["pos_emb"] = position_embeddings
+                return hidden_states
+
+        class _FakeHFConfig:
+            hidden_size = 384
+            num_attention_heads = 6
+            rope_theta = 100.0
+
+        class _FakeHFDINOv3(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.config = _FakeHFConfig()
+                self.layer = torch.nn.ModuleList([_FakeDINOv3Layer()])
+                self.norm = torch.nn.LayerNorm(384)
+
+        bb = pattn_dino_model.DINOv3Backbone(hidden_dim=384, num_heads=6, load_hf_pretrained=False)
+        bb.encoder = _FakeHFDINOv3()
+        bb.is_hf_dinov3_loaded = True
+        x = torch.randn(2, 63, 384)
+        out = bb(x)
+        assert out.shape == (2, 63, 384)
+        assert "pos_emb" in captured and captured["pos_emb"] is not None
+        cos, sin = captured["pos_emb"]
+        assert cos.shape == (63, 64)
+        assert sin.shape == (63, 64)
+        assert torch.isfinite(cos).all() and torch.isfinite(sin).all()
+
 
 class TestFlaskAPI:
     """Integration tests for Model Serving REST API"""

@@ -5,32 +5,51 @@ import torch.nn.functional as F
 import numpy as np
 import pandas as pd
 
+OFFICIAL_DINOV3_MODEL_ID = "facebook/dinov3-vits16-pretrain-lvd1689m"
+
+
 class DINOv3Backbone(nn.Module):
     """
     DINOv3 ViT Backbone for Time-Series Patches.
-    By default uses a high-performance native ViT Transformer Encoder (768-dim, 12 heads)
-    matching DINOv3 specifications for instant offline loading and real-time inference.
-    Optionally loads HuggingFace weights if requested.
+    - When load_hf_pretrained=True (e.g. LOAD_HF_DINOV3=1 + HF_TOKEN), loads the official
+      Meta DINOv3 repository from HuggingFace (e.g. facebook/dinov3-vits16-pretrain-lvd1689m
+      or facebook/dinov3-vitb16-pretrain-lvd1689m) without silently downgrading to DINOv1/v2.
+    - When offline or load_hf_pretrained=False, uses a native PyTorch ViT Transformer Encoder
+      matching DINOv3 patch-encoder dimensions for low-RAM CPU deployment.
     """
-    def __init__(self, hidden_dim=768, num_heads=12, num_layers=4, load_hf_pretrained=False):
+    def __init__(
+        self,
+        hidden_dim=768,
+        num_heads=12,
+        num_layers=4,
+        load_hf_pretrained=False,
+        model_id=None,
+        hf_token=None,
+    ):
         super().__init__()
         self.hidden_dim = hidden_dim
+        self.model_id = model_id or os.environ.get("DINOV3_MODEL_ID", OFFICIAL_DINOV3_MODEL_ID)
         self.encoder = None
-        self.backend_type = "Native ViT (DINOv3-Arch, 768d, 12h)"
+        self.is_hf_dinov3_loaded = False
+        self.load_error = None
+        self.backend_type = f"Native ViT (DINOv3-Arch, {hidden_dim}d, {num_heads}h)"
 
         if load_hf_pretrained:
+            token = hf_token or os.environ.get("HF_TOKEN") or None
             try:
                 from transformers import AutoModel
-                try:
-                    self.encoder = AutoModel.from_pretrained("facebook/dinov3-base-p16")
-                    self.hidden_dim = self.encoder.config.hidden_size
-                    self.backend_type = "HuggingFace DINOv3 (facebook/dinov3-base-p16)"
-                except Exception:
-                    self.encoder = AutoModel.from_pretrained("facebook/dinov2-base")
-                    self.hidden_dim = self.encoder.config.hidden_size
-                    self.backend_type = "HuggingFace DINOv2 (facebook/dinov2-base)"
-            except Exception:
+                self.encoder = AutoModel.from_pretrained(self.model_id, token=token)
+                self.hidden_dim = getattr(self.encoder.config, "hidden_size", hidden_dim)
+                self.is_hf_dinov3_loaded = True
+                self.backend_type = f"HuggingFace DINOv3 ({self.model_id})"
+            except Exception as exc:
+                # Never silently downgrade to DINOv1/DINOv2; fall back explicitly to Native ViT
                 self.encoder = None
+                self.load_error = str(exc)
+                print(
+                    f"[WARN] Không thể tải {self.model_id} ({exc}). "
+                    "Chuyển sang Native ViT Offline Fallback (không hạ xuống DINOv1/v2)."
+                )
 
         if self.encoder is not None:
             for param in self.encoder.parameters():
@@ -47,20 +66,50 @@ class DINOv3Backbone(nn.Module):
             )
             self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
 
+    def _build_1d_rope(self, seq_len, device, dtype):
+        """Builds 1D Rotary Position Embeddings (cos, sin) matching Meta DINOv3 ViT head_dim."""
+        cfg = getattr(self.encoder, "config", None)
+        num_heads = getattr(cfg, "num_attention_heads", 12)
+        head_dim = self.hidden_dim // max(1, num_heads)
+        rope_theta = float(getattr(cfg, "rope_theta", 100.0))
+        pos = torch.linspace(-1.0, 1.0, steps=seq_len, device=device, dtype=torch.float32)
+        inv_freq = 1.0 / (
+            rope_theta ** (torch.arange(0, head_dim, 2, device=device, dtype=torch.float32) / head_dim)
+        )
+        angles = torch.outer(pos, inv_freq)
+        angles = torch.cat([angles, angles], dim=-1)
+        return angles.cos().to(dtype), angles.sin().to(dtype)
+
+    def _resolve_hf_layers(self):
+        """Resolves DINOv3 transformer layers and final norm across transformers 4.56+ and 5.x."""
+        if hasattr(self.encoder, "layer"):
+            return self.encoder.layer, getattr(self.encoder, "norm", None)
+        if hasattr(self.encoder, "model") and hasattr(self.encoder.model, "layer"):
+            return self.encoder.model.layer, getattr(self.encoder.model, "norm", None)
+        if hasattr(self.encoder, "encoder") and hasattr(self.encoder.encoder, "layer"):
+            return self.encoder.encoder.layer, getattr(self.encoder, "norm", None)
+        return None, None
+
     def forward(self, x):
         # x shape: [batch, seq_len, hidden_dim]
-        if hasattr(self.encoder, "encoder"):
-            out = self.encoder.encoder(x)
-            return out.last_hidden_state if hasattr(out, "last_hidden_state") else out[0]
-        elif hasattr(self.encoder, "forward"):
-            try:
-                # Transformers AutoModel with inputs_embeds
-                out = self.encoder(inputs_embeds=x)
+        if self.is_hf_dinov3_loaded:
+            layers, final_norm = self._resolve_hf_layers()
+            if layers is not None:
+                cos, sin = self._build_1d_rope(x.shape[1], x.device, x.dtype)
+                h = x
+                for blk in layers:
+                    try:
+                        out = blk(h, position_embeddings=(cos, sin))
+                    except TypeError:
+                        out = blk(h)
+                    h = out[0] if isinstance(out, tuple) else out
+                return final_norm(h) if final_norm is not None else h
+            if hasattr(self.encoder, "encoder"):
+                out = self.encoder.encoder(x)
                 return out.last_hidden_state if hasattr(out, "last_hidden_state") else out[0]
-            except Exception:
-                return self.encoder(x)
-        else:
-            return self.encoder(x)
+            out = self.encoder(inputs_embeds=x)
+            return out.last_hidden_state if hasattr(out, "last_hidden_state") else out[0]
+        return self.encoder(x)
 
 
 class PAttnDino(nn.Module):
@@ -70,11 +119,22 @@ class PAttnDino(nn.Module):
     - RevIN / Instance Normalization
     - Channel Independence
     - Patching: P=16, S=8 -> N=63 Patches
-    - Linear Projection: P=16 -> D=768
+    - Linear Projection: P=16 -> D (384 for ViT-S/16 or 768 for ViT-B/16)
     - DINOv3 Self-Attention Backbone
     - PAttn Flatten & Linear Forecast Head -> H=24 (horizon steps)
     """
-    def __init__(self, seq_len=512, pred_len=24, patch_size=16, stride=8, d_model=768, num_heads=12, load_hf_pretrained=False):
+    def __init__(
+        self,
+        seq_len=512,
+        pred_len=24,
+        patch_size=16,
+        stride=8,
+        d_model=768,
+        num_heads=12,
+        load_hf_pretrained=False,
+        model_id=None,
+        hf_token=None,
+    ):
         super().__init__()
         self.seq_len = seq_len
         self.pred_len = pred_len
@@ -82,16 +142,23 @@ class PAttnDino(nn.Module):
         self.stride = stride
         # N = (512 - 16) // 8 + 1 = 63 patches
         self.patch_num = int((self.seq_len - self.patch_size) / self.stride + 1)
-        self.d_model = d_model
+
+        # DINOv3 Encoder (automatically adapts d_model & heads if ViT-S/16 384d is loaded)
+        self.dino_backbone = DINOv3Backbone(
+            hidden_dim=d_model,
+            num_heads=num_heads,
+            load_hf_pretrained=load_hf_pretrained,
+            model_id=model_id,
+            hf_token=hf_token,
+        )
+        self.d_model = self.dino_backbone.hidden_dim
+        eff_heads = num_heads if (self.d_model % num_heads == 0) else max(1, self.d_model // 64)
 
         # Linear projection patch_size -> d_model
         self.in_proj = nn.Linear(self.patch_size, self.d_model)
 
-        # DINOv3 Encoder
-        self.dino_backbone = DINOv3Backbone(hidden_dim=self.d_model, num_heads=num_heads, load_hf_pretrained=load_hf_pretrained)
-
         # Dual-branch MultiHeadAttention layer (PAttn Global Context)
-        self.global_attn = nn.MultiheadAttention(embed_dim=self.d_model, num_heads=num_heads, batch_first=True)
+        self.global_attn = nn.MultiheadAttention(embed_dim=self.d_model, num_heads=eff_heads, batch_first=True)
         self.layer_norm = nn.LayerNorm(self.d_model)
 
         # Forecast Head

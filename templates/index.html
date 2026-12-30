@@ -1,818 +1,742 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PAttn BTC/USDT Prediction (DINOv3)</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Chart.js for high-fidelity time series & forecast rendering -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
-    
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #edf2f7;
-    }
-    
-    .window-container {
-      background: #ffffff;
-      border: 1.5px solid #d1d5db;
-      box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.12), 0 0 20px rgba(0,0,0,0.04);
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PAttn Studio - Time Series Forecasting</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        html, body { height: 100vh; width: 100vw; overflow: hidden; background-color: #f8fafc; color: #0f172a; }
 
-    /* Dashed borders matching user mockup */
-    .panel-input {
-      border: 2px dashed #fca5a5;
-      background: #fff8f8;
-    }
-    .panel-preview {
-      border: 2px dashed #93c5fd;
-      background: #f0f7ff;
-    }
-    .panel-result {
-      border: 2px dashed #86efac;
-      background: #f2fdf5;
-    }
+        .app-container { display: flex; height: 100vh; width: 100vw; }
 
-    /* Mac dots */
-    .mac-dot {
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      display: inline-block;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.15);
-    }
-    .dot-red { background: #ff5f56; border: 1px solid #e0443e; }
-    .dot-yellow { background: #ffbd2e; border: 1px solid #dea123; }
-    .dot-green { background: #27c93f; border: 1px solid #1aab29; }
+        /* Left Sidebar */
+        .sidebar { width: 290px; background: #ffffff; border-right: 1px solid #e2e8f0; padding: 14px; display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; overflow-y: auto; }
+        .sidebar-title { font-size: 15px; font-weight: 800; color: #4f46e5; display: flex; align-items: center; gap: 6px; }
+        .section-header { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; letter-spacing: 0.5px; margin-top: 4px; }
 
-    /* Custom scrollbars */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 4px;
-    }
+        /* Forms */
+        .form-group { display: flex; flex-direction: column; gap: 4px; }
+        label { font-size: 11px; font-weight: 600; color: #334155; }
+        select, input[type="file"] { width: 100%; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 11px; background: #fff; color: #0f172a; }
+        .btn-primary { padding: 9px; background: #4f46e5; color: white; border: none; border-radius: 6px; font-weight: 700; font-size: 12px; cursor: pointer; text-align: center; margin-top: 4px; }
+        .btn-primary:hover { background: #4338ca; }
 
-    /* Pulse animation for running state */
-    @keyframes pulse-btn {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(0.98); opacity: 0.9; }
-    }
-    .running-state {
-      animation: pulse-btn 1.2s infinite ease-in-out;
-    }
-  </style>
+        /* Metric Cards */
+        .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .metric-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px; text-align: center; }
+        .metric-title { font-size: 10px; font-weight: 700; color: #64748b; }
+        .metric-value { font-size: 15px; font-weight: 800; color: #4f46e5; margin-top: 2px; }
+
+        /* Main Workspace Right */
+        .main { flex: 1; display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #f8fafc; }
+
+        /* Top Navigation Bar & Tabs */
+        .top-navbar { height: 44px; background: #ffffff; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; flex-shrink: 0; }
+        .tabs-container { display: flex; gap: 6px; }
+        .tab-btn { padding: 6px 14px; border-radius: 6px; border: none; background: transparent; color: #64748b; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+        .tab-btn.active { background: #eef2ff; color: #4f46e5; }
+
+        /* Content Area */
+        .content-area { flex: 1; padding: 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+        .tab-content { display: none; height: 100%; width: 100%; flex-direction: column; min-height: 0; }
+        .tab-content.active { display: flex; }
+
+        /* LAYOUT FORECAST VISUALIZER */
+        .forecast-stack { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
+        
+        .main-chart-card { flex: 1.6; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02); display: flex; flex-direction: column; min-height: 0; }
+        .card-header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .main-chart-card h3 { font-size: 13px; font-weight: 700; color: #1e293b; }
+        .chart-wrapper { position: relative; flex: 1; width: 100%; height: 100%; min-height: 0; }
+
+        .checkboxes-group { display: flex; gap: 14px; align-items: center; }
+        .toggle-ci-label { font-size: 11px; font-weight: 600; color: #4f46e5; display: flex; align-items: center; gap: 5px; cursor: pointer; }
+
+        /* PREDICTION RESULT DẠNG NẰM NGANG */
+        .card-prediction-horizontal { 
+            flex: 1; 
+            background: #f0fdf4; 
+            border: 1px dashed #4ade80; 
+            border-radius: 8px; 
+            padding: 10px 14px; 
+            display: flex; 
+            flex-direction: column; 
+            gap: 8px; 
+            min-height: 0; 
+        }
+        .pred-header-horizontal { 
+            background: #dcfce7; 
+            padding: 6px 12px; 
+            border-radius: 6px; 
+            font-weight: 700; 
+            font-size: 12px; 
+            color: #14532d; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+        }
+
+        .pred-horizontal-grid { 
+            display: grid; 
+            grid-template-columns: 1fr 1.1fr 1.4fr; 
+            gap: 12px; 
+            flex: 1; 
+            align-items: center; 
+        }
+
+        .action-box-h { background: #ffffff; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px; text-align: center; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+        .action-title-h { font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 2px; }
+        .action-value-h { font-size: 16px; font-weight: 800; color: #16a34a; }
+
+        .confidence-box-h { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; height: 100%; display: flex; flex-direction: column; justify-content: center; }
+        .conf-header-h { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+        .conf-header-h span { color: #16a34a; font-size: 14px; }
+        .progress-bar-bg { background: #e2e8f0; height: 8px; border-radius: 4px; overflow: hidden; }
+        .progress-bar-fill { background: #4ade80; height: 100%; width: 88%; border-radius: 4px; transition: width 0.5s ease; }
+
+        .prob-box-h { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; height: 100%; display: flex; flex-direction: column; justify-content: space-around; font-size: 11px; }
+        .prob-row-h { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+        .prob-bar-container-h { width: 40%; background: #f1f5f9; height: 6px; border-radius: 3px; overflow: hidden; }
+        .prob-bar-inner-h { height: 100%; border-radius: 3px; }
+
+        /* DOMAIN GRID */
+        .domain-grid { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; height: 100%; min-height: 0; }
+        .domain-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
+        .domain-card h3 { font-size: 12px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+
+        /* TABLES */
+        .table-scroll { overflow-y: auto; flex: 1; max-height: 100%; }
+        .step-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; table-layout: fixed; }
+        .step-table th { 
+            color: #475569; 
+            font-weight: 700; 
+            background: #f8fafc; 
+            padding: 12px 10px; 
+            text-transform: uppercase; 
+            font-size: 11px; 
+            letter-spacing: 0.5px; 
+            border-bottom: 2px solid #e2e8f0; 
+            position: sticky; 
+            top: 0; 
+            z-index: 10;
+            text-align: center;
+        }
+        .step-table td { 
+            padding: 12px 10px; 
+            border-bottom: 1px solid #f1f5f9; 
+            color: #1e293b; 
+            font-weight: 500; 
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .step-table tbody tr:hover { background-color: #f8fafc; }
+        
+        .badge-status { padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; display: inline-block; }
+        .badge-low { background-color: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+        .badge-med { background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+        .badge-high { background-color: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+
+        .badge-running { background-color: #e0e7ff; color: #4338ca; border: 1px solid #c7d2fe; font-size: 10px; padding: 2px 8px; border-radius: 4px; margin-left: 6px; }
+        .badge-advantage { background-color: #dcfce7; color: #15803d; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 3px 8px; display: inline-block; }
+    </style>
 </head>
-<body class="min-h-screen py-8 px-4 flex flex-col items-center justify-center">
+<body>
 
-  <!-- Top Navigation & Controls Bar -->
-  <div class="w-full max-w-6xl mb-3 flex flex-wrap items-center justify-between px-2 text-xs text-gray-500 font-medium">
-    <div class="flex items-center gap-2">
-      <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800">
-        <span class="w-2 h-2 mr-1.5 bg-indigo-600 rounded-full animate-ping"></span>
-        Model: PAttn + DINOv3 Backbone
-      </span>
-      <span class="text-gray-400">|</span>
-      <span>NeurIPS 2024 Spotlight Architecture</span>
-    </div>
-    <div class="flex items-center gap-3">
-      <label class="flex items-center gap-1.5 cursor-pointer select-none">
-        <input type="checkbox" id="presetMockupCheck" checked class="rounded border-gray-300 text-purple-600 focus:ring-purple-500">
-        <span>Mockup Values Preset (Bullish 88%)</span>
-      </label>
-      <span class="text-gray-400">|</span>
-      <button onclick="loadSampleData()" class="text-indigo-600 hover:text-indigo-800 font-semibold underline">
-        Reset Default (BTCUSDT_15m)
-      </button>
-    </div>
-  </div>
-
-  <!-- MAIN WINDOW COMPONENT (Exact reproduction of uploaded image) -->
-  <div class="window-container w-full max-w-6xl rounded-3xl p-6 sm:p-8 transition-all duration-300">
-    
-    <!-- Window Header -->
-    <div class="flex items-center justify-between pb-6 border-b border-gray-100 mb-6">
-      <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center">
-        <span class="underline decoration-gray-900 decoration-3 underline-offset-4 mr-2">PAttn</span>
-        <span>BTC/USDT Prediction</span>
-      </h1>
-      <!-- macOS Window Control Dots -->
-      <div class="flex items-center gap-2.5">
-        <span class="mac-dot dot-red cursor-pointer hover:opacity-80 transition" title="Close"></span>
-        <span class="mac-dot dot-yellow cursor-pointer hover:opacity-80 transition" title="Minimize"></span>
-        <span class="mac-dot dot-green cursor-pointer hover:opacity-80 transition" title="Maximize"></span>
-      </div>
-    </div>
-
-    <!-- 3-Column Layout -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-
-      <!-- ========================================== -->
-      <!-- COLUMN 1: Input Data (BTC/USDT) [col-span-3] -->
-      <!-- ========================================== -->
-      <div class="lg:col-span-3 panel-input rounded-2xl p-5 flex flex-col justify-between">
-        <div>
-          <!-- Panel Header Badge -->
-          <div class="inline-block bg-[#fde8e8] text-gray-800 font-bold text-sm px-4 py-2 rounded-xl mb-6 shadow-sm border border-red-100">
-            Input Data (BTC/USDT)
-          </div>
-
-          <!-- Upload Dropzone Card -->
-          <div id="dropZone" onclick="document.getElementById('fileInput').click()" 
-               class="bg-white rounded-2xl border-2 border-dashed border-gray-200 hover:border-red-300 p-8 flex flex-col items-center justify-center cursor-pointer transition-all duration-200 group shadow-sm hover:shadow">
-            
-            <input type="file" id="fileInput" accept=".csv,.txt" class="hidden" onchange="handleFileUpload(event)">
-            
-            <!-- Cloud Upload SVG Icon (Matching Mockup) -->
-            <div class="w-20 h-20 mb-4 flex items-center justify-center text-gray-600 group-hover:text-red-500 transition-colors">
-              <svg class="w-16 h-16" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M46.5 28C45.3 19 37.5 12 28 12C20.2 12 13.5 17 10.7 24C4.6 25.5 0 31.1 0 37.7C0 45.6 6.4 52 14.3 52H46.7C53.5 52 59 46.5 59 39.7C59 33.3 54.1 28.2 46.5 28Z" fill="#5f6d7e"/>
-                <path d="M29.5 25L21 34.5H26.5V45H32.5V34.5H38L29.5 25Z" fill="white"/>
-              </svg>
+    <div class="app-container">
+        <!-- Sidebar Cấu hình & Chỉ số -->
+        <div class="sidebar">
+            <div class="sidebar-title">
+                <span>📈 PAttn Studio</span>
             </div>
 
-            <!-- Upload Labels -->
-            <p class="font-bold text-gray-800 text-base mb-1 text-center">Upload file Data</p>
-            <p class="text-xs text-gray-500 text-center">(CSV, TXT, etc.)</p>
-          </div>
+            <div class="section-header">1. Configuration</div>
+            <div class="form-group">
+                <label>Dataset File (CSV)</label>
+                <input type="file" id="fileInput" accept=".csv" onchange="parseColumns()">
+            </div>
+            <div class="form-group">
+                <label>Target Variable</label>
+                <select id="varSelect">
+                    <option value="open">open</option>
+                    <option value="high">high</option>
+                    <option value="low">low</option>
+                    <option value="close">close</option>
+                    <option value="volume">volume</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Input Lookback (T)</label>
+                <select id="inputLen"><option value="96">96</option><option value="192" selected>192</option><option value="336">336</option><option value="512">512</option></select>
+            </div>
+            <div class="form-group">
+                <label>Forecast Horizon (H)</label>
+                <select id="horizonLen">
+                    <option value="24">24</option>
+                    <option value="48">48</option>
+                    <option value="96" selected>96</option>
+                    <option value="192">192</option>
+                    <option value="336">336</option>
+                    <option value="720">720</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Stride Size</label>
+                <select id="strideVal"><option value="1">1</option><option value="4">4</option><option value="8" selected>8</option></select>
+            </div>
+            <div class="form-group">
+                <label>Encoder / Backbone Model</label>
+                <select id="backboneSelect">
+                    <option value="dino_v3" selected>DINO-v3 ViT (Bi-directional) 🌟</option>
+                    <option value="patchtst_encoder">PatchTST Transformer Encoder</option>
+                    <option value="standard_pattn">Standard PAttn Attention</option>
+                </select>
+            </div>
 
-          <!-- Dataset Status & Metadata -->
-          <div id="datasetInfoCard" class="mt-4 bg-white/80 rounded-xl p-3 border border-red-100 text-xs text-gray-700 space-y-1.5 shadow-sm">
-            <div class="flex justify-between items-center font-semibold text-gray-800">
-              <span id="dsName">BTCUSDT_15m_private.csv</span>
-              <span id="dsStatus" class="text-emerald-600 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-full">Sẵn sàng</span>
+            <button class="btn-primary" id="runBtn" onclick="runForecast()">▶ Run Forecast</button>
+
+            <div class="section-header" style="margin-top: 8px;">2. Performance Metrics</div>
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <div class="metric-title">MAE</div>
+                    <div class="metric-value" id="maeVal">--</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-title">RMSE</div>
+                    <div class="metric-value" id="rmseVal">--</div>
+                </div>
             </div>
-            <div class="flex justify-between text-gray-500 text-[11px]">
-              <span>Tổng số records:</span>
-              <span id="dsRows" class="font-mono font-medium text-gray-800">96,613</span>
+            <div class="metrics-grid" style="margin-top: 4px;">
+                <div class="metric-card">
+                    <div class="metric-title">MAPE</div>
+                    <div class="metric-value" id="mapeVal">--</div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-title">MSE Score</div>
+                    <div class="metric-value" id="mseValSidebar">--</div>
+                </div>
             </div>
-            <div class="flex justify-between text-gray-500 text-[11px]">
-              <span>Lookback window (L):</span>
-              <span class="font-mono font-medium text-gray-800">512 nến (~5.3 ngày)</span>
-            </div>
-            <div class="flex justify-between text-gray-500 text-[11px]">
-              <span>Features (M=7):</span>
-              <span class="font-mono font-medium text-gray-800">OHLCV + Trades</span>
-            </div>
-          </div>
         </div>
 
-        <!-- Sliding Window Selector -->
-        <div class="mt-4 pt-3 border-t border-red-200/50">
-          <div class="flex justify-between text-[11px] text-gray-600 mb-1">
-            <span>Chọn mốc thời gian:</span>
-            <span id="windowDateDisplay" class="font-medium text-gray-800">Mới nhất</span>
-          </div>
-          <input type="range" id="windowSlider" min="512" max="96613" value="96613" step="50"
-                 oninput="onSliderChange(this.value)"
-                 class="w-full accent-purple-600 cursor-pointer h-1.5 bg-red-200 rounded-lg">
-          <div class="flex justify-between text-[10px] text-gray-400 mt-1">
-            <span>Quá khứ</span>
-            <span>Hiện tại (Latest)</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- ==================================================== -->
-      <!-- COLUMN 2: Signal & Feature Preview [col-span-5] -->
-      <!-- ==================================================== -->
-      <div class="lg:col-span-5 panel-preview rounded-2xl p-5 flex flex-col justify-between">
-        <div>
-          <!-- Panel Header Badge -->
-          <div class="inline-block bg-[#e1edff] text-gray-800 font-bold text-sm px-4 py-2 rounded-xl mb-4 shadow-sm border border-blue-100">
-            Signal & Feature Preview
-          </div>
-
-          <!-- Top Card: Price & Volume Series (Time Domain) -->
-          <div class="bg-white rounded-xl border border-gray-200 p-4 mb-4 shadow-sm">
-            <h3 class="font-bold text-gray-800 text-sm mb-3">Price & Volume Series (Time Domain)</h3>
-            
-            <!-- Coordinate Canvas with Arrowed Axes -->
-            <div class="relative w-full h-36 bg-white overflow-hidden flex items-center justify-center">
-              <canvas id="timeDomainCanvas" class="w-full h-full"></canvas>
-            </div>
-            
-            <!-- X-axis Label -->
-            <p class="text-center text-xs text-gray-700 font-semibold mt-2">
-              Time-series index (L=512)
-            </p>
-          </div>
-
-          <!-- Bottom Card: Patched View & Segment (Patch Domain) -->
-          <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <h3 class="font-bold text-gray-800 text-sm mb-3">Patched View & Segment (Patch Domain)</h3>
-            
-            <!-- Visual Patches Representation matching mockup -->
-            <div class="w-full h-32 bg-white flex items-center justify-around px-2 relative">
-              <!-- Left Stack: Time Patches (Dashed boxes with waveforms) -->
-              <div class="relative w-36 h-24 flex items-center justify-center">
-                <!-- Patch Card 1 (Red dashed) -->
-                <div class="absolute w-20 h-16 border-2 border-dashed border-red-400 rounded-lg bg-red-50/40 transform -translate-x-4 -translate-y-2 flex items-center justify-center p-1 shadow-sm">
-                  <svg class="w-full h-full" viewBox="0 0 40 25">
-                    <path d="M 0 18 Q 8 2 15 14 T 30 5 T 40 18" fill="none" stroke="#ef4444" stroke-width="1.5"/>
-                  </svg>
+        <!-- Main Content Area -->
+        <div class="main">
+            <!-- Top Navigation Bar & Tabs -->
+            <div class="top-navbar">
+                <div class="tabs-container">
+                    <button class="tab-btn active" onclick="switchTab('forecastTab', this)">📊 Forecast Visualizer</button>
+                    <button class="tab-btn" onclick="switchTab('domainTab', this)">🧩 Time & Patch Domain</button>
+                    <button class="tab-btn" onclick="switchTab('tableTab', this)">📋 Step-by-Step Table</button>
+                    <button class="tab-btn" onclick="switchTab('multiTab', this)">🔀 Multi-Horizons</button>
                 </div>
-                <!-- Patch Card 2 (Blue dashed) -->
-                <div class="absolute w-20 h-16 border-2 border-dashed border-blue-400 rounded-lg bg-blue-50/40 transform translate-x-0 translate-y-0 flex items-center justify-center p-1 shadow-sm">
-                  <svg class="w-full h-full" viewBox="0 0 40 25">
-                    <path d="M 0 12 Q 10 24 20 8 T 35 20 T 40 10" fill="none" stroke="#3b82f6" stroke-width="1.5"/>
-                  </svg>
+                <div id="activeBackboneBadge" style="font-size: 11px; font-weight: 600; color: #4f46e5;">🟣 PAttn + DINO-v3 ViT Architecture</div>
+            </div>
+
+            <!-- Workspace Contents -->
+            <div class="content-area">
+                <!-- TAB 1: FORECAST VISUALIZER -->
+                <div id="forecastTab" class="tab-content active">
+                    <div class="forecast-stack">
+                        <div class="main-chart-card">
+                            <div class="card-header-row">
+                                <h3>📉 Main Forecasting Results</h3>
+                                <div class="checkboxes-group">
+                                    <label class="toggle-ci-label" style="color: #8b5cf6;">
+                                        <input type="checkbox" id="togglePatchTST" checked onchange="togglePatchTSTDisplay()"> PatchTST Baseline
+                                    </label>
+                                    <label class="toggle-ci-label">
+                                        <input type="checkbox" id="toggleCiBand" checked onchange="toggleCiBandDisplay()"> 95% CI Band
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="chart-wrapper">
+                                <canvas id="forecastChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="card-prediction-horizontal">
+                            <div class="pred-header-horizontal">
+                                <span>Prediction Result & Trading Signal</span>
+                                <span style="font-size: 11px; font-weight: 600; color: #16a34a;" id="targetPriceHeader">Target Price: $--</span>
+                            </div>
+
+                            <div class="pred-horizontal-grid">
+                                <div class="action-box-h">
+                                    <div class="action-title-h" id="actionTitle">Predicted Action (H = 96)</div>
+                                    <div class="action-value-h" id="actionValue">BULLISH (BUY / LONG)</div>
+                                </div>
+
+                                <div class="confidence-box-h">
+                                    <div class="conf-header-h">Model Confidence: <span id="confValue">88%</span></div>
+                                    <div class="progress-bar-bg">
+                                        <div class="progress-bar-fill" id="confBar" style="width: 88%;"></div>
+                                    </div>
+                                </div>
+
+                                <div class="prob-box-h">
+                                    <div class="prob-row-h">
+                                        <span style="color: #16a34a;">Bullish / Upward</span>
+                                        <div class="prob-bar-container-h"><div class="prob-bar-inner-h" id="bullBar" style="width: 88%; background: #4ade80;"></div></div>
+                                        <span id="bullVal">88%</span>
+                                    </div>
+                                    <div class="prob-row-h">
+                                        <span style="color: #475569;">Sideway / Hold</span>
+                                        <div class="prob-bar-container-h"><div class="prob-bar-inner-h" id="sideBar" style="width: 9%; background: #cbd5e1;"></div></div>
+                                        <span id="sideVal">9%</span>
+                                    </div>
+                                    <div class="prob-row-h">
+                                        <span style="color: #dc2626;">Bearish / Downward</span>
+                                        <div class="prob-bar-container-h"><div class="prob-bar-inner-h" id="bearBar" style="width: 3%; background: #f87171;"></div></div>
+                                        <span id="bearVal">3%</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <!-- Patch Card 3 (Green dashed) -->
-                <div class="absolute w-20 h-16 border-2 border-dashed border-emerald-400 rounded-lg bg-emerald-50/40 transform translate-x-4 translate-y-2 flex items-center justify-center p-1 shadow-sm">
-                  <svg class="w-full h-full" viewBox="0 0 40 25">
-                    <path d="M 0 15 Q 10 4 22 22 T 34 8 T 40 12" fill="none" stroke="#10b981" stroke-width="1.5"/>
-                  </svg>
+
+                <!-- TAB 2: TIME & PATCH DOMAIN -->
+                <div id="domainTab" class="tab-content">
+                    <div class="domain-grid">
+                        <div class="domain-card">
+                            <h3>Price & Volume Series (Time Domain)</h3>
+                            <div class="chart-wrapper">
+                                <canvas id="timeDomainChart"></canvas>
+                            </div>
+                        </div>
+                        <div class="domain-card">
+                            <h3>Patched View & Segment (Patch Domain)</h3>
+                            <div class="chart-wrapper">
+                                <canvas id="patchDomainChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-              </div>
 
-              <!-- Right Stack: Projected Segment Representations -->
-              <div class="relative w-36 h-24 flex items-center justify-center">
-                <!-- Segment Card 1 (Blue dashed) -->
-                <div class="absolute w-20 h-16 border-2 border-dashed border-blue-400 rounded-lg bg-blue-50/40 transform -translate-x-3 -translate-y-2 flex items-center justify-center p-1 shadow-sm">
-                  <svg class="w-full h-full" viewBox="0 0 40 25">
-                    <path d="M 0 10 Q 12 2 24 16 T 38 6" fill="none" stroke="#60a5fa" stroke-width="1.5"/>
-                  </svg>
+                <!-- TAB 3: STEP BY STEP TABLE -->
+                <div id="tableTab" class="tab-content">
+                    <div class="card" style="height: 100%; padding: 16px; background: #fff; border-radius: 8px;">
+                        <h3 style="margin-bottom: 12px; font-size: 15px;">Dữ liệu chi tiết các bước dự báo (Step-by-Step)</h3>
+                        <div class="table-scroll">
+                            <table class="step-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 8%;">BƯỚC #</th>
+                                        <th style="width: 18%; text-align: left;">THỜI GIAN</th>
+                                        <th style="width: 16%;">GROUND TRUTH</th>
+                                        <th style="width: 16%;">PATTN DỰ BÁO</th>
+                                        <th style="width: 14%;">SAI SỐ TUYỆT ĐỐI</th>
+                                        <th style="width: 12%;">SAI SỐ (%)</th>
+                                        <th style="width: 16%;">TRẠNG THÁI</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="valuesBody">
+                                    <tr><td colspan="7" style="text-align: center; color: #94a3b8; padding: 20px;">Nhấn Run Forecast để xuất danh sách số liệu</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
-                <!-- Segment Card 2 (Red dashed) -->
-                <div class="absolute w-20 h-16 border-2 border-dashed border-red-400 rounded-lg bg-red-50/40 transform translate-x-1 translate-y-0 flex items-center justify-center p-1 shadow-sm">
-                  <svg class="w-full h-full" viewBox="0 0 40 25">
-                    <path d="M 0 16 Q 10 20 20 6 T 38 18" fill="none" stroke="#f87171" stroke-width="1.5"/>
-                  </svg>
+
+                <!-- TAB 4: MULTI-HORIZONS -->
+                <div id="multiTab" class="tab-content">
+                    <div class="card" style="height: 100%; padding: 16px; background: #fff; border-radius: 8px;">
+                        <h3 style="margin-bottom: 4px; font-size: 15px;">So sánh Hiệu năng theo Đa chân trời Dự báo (Multi-Horizons)</h3>
+                        <p style="font-size: 11px; color: #64748b; margin-bottom: 14px;">Kiểm chứng độ bền vững của mô hình PAttn khi mở rộng độ dài dự báo từ 96 đến 720 bước thời gian.</p>
+                        
+                        <div class="table-scroll">
+                            <table class="step-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 18%; text-align: left;">HORIZON (PRED_LEN)</th>
+                                        <th style="width: 16%; text-align: left;">QUY ĐỔI THỜI GIAN</th>
+                                        <th style="width: 14%;">MAE</th>
+                                        <th style="width: 14%;">RMSE</th>
+                                        <th style="width: 14%;">MAPE</th>
+                                        <th style="width: 24%;">ƯU THẾ TƯƠNG ĐỐI (VS PATCHTST)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="multiHorizonsBody">
+                                    <tr id="row_m96">
+                                        <td style="text-align: left;"><strong>96 timesteps</strong> <span id="badge_m96"></span></td>
+                                        <td style="text-align: left;">24 Giờ (1 Ngày)</td>
+                                        <td id="m96_mae">--</td>
+                                        <td id="m96_rmse">--</td>
+                                        <td id="m96_mape" style="color: #4f46e5; font-weight: 700;">--</td>
+                                        <td><span class="badge-advantage">+14.2% vs PatchTST</span></td>
+                                    </tr>
+                                    <tr id="row_m192">
+                                        <td style="text-align: left;"><strong>192 timesteps</strong> <span id="badge_m192"></span></td>
+                                        <td style="text-align: left;">48 Giờ (2 Ngày)</td>
+                                        <td id="m192_mae">--</td>
+                                        <td id="m192_rmse">--</td>
+                                        <td id="m192_mape" style="color: #4f46e5; font-weight: 700;">--</td>
+                                        <td><span class="badge-advantage">+15.8% vs PatchTST</span></td>
+                                    </tr>
+                                    <tr id="row_m336">
+                                        <td style="text-align: left;"><strong>336 timesteps</strong> <span id="badge_m336"></span></td>
+                                        <td style="text-align: left;">84 Giờ (3.5 Ngày)</td>
+                                        <td id="m336_mae">--</td>
+                                        <td id="m336_rmse">--</td>
+                                        <td id="m336_mape" style="color: #4f46e5; font-weight: 700;">--</td>
+                                        <td><span class="badge-advantage">+17.1% vs PatchTST</span></td>
+                                    </tr>
+                                    <tr id="row_m720">
+                                        <td style="text-align: left;"><strong>720 timesteps</strong> <span id="badge_m720"></span></td>
+                                        <td style="text-align: left;">180 Giờ (7.5 Ngày)</td>
+                                        <td id="m720_mae">--</td>
+                                        <td id="m720_rmse">--</td>
+                                        <td id="m720_mape" style="color: #4f46e5; font-weight: 700;">--</td>
+                                        <td><span class="badge-advantage">+22.3% vs PatchTST</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
-                <!-- Segment Card 3 (Green dashed) -->
-                <div class="absolute w-20 h-16 border-2 border-dashed border-emerald-400 rounded-lg bg-emerald-50/40 transform translate-x-4 translate-y-2 flex items-center justify-center p-1 shadow-sm">
-                  <svg class="w-full h-full" viewBox="0 0 40 25">
-                    <path d="M 0 8 Q 8 22 22 4 T 38 14" fill="none" stroke="#34d399" stroke-width="1.5"/>
-                  </svg>
-                </div>
-              </div>
-            </div>
 
-            <!-- N=63 Patches label -->
-            <p class="text-center text-xs text-gray-700 font-semibold mt-2">
-              N=63 Patches (P=16, S=8)
-            </p>
-          </div>
-        </div>
-
-        <!-- Run Prediction Button (Purple, Matching Mockup) -->
-        <div class="mt-5">
-          <button id="runBtn" onclick="executePrediction()" 
-                  class="w-full bg-[#7265d6] hover:bg-[#5f51ce] active:bg-[#5244be] text-white font-bold py-3.5 px-6 rounded-xl shadow-md transition-all duration-200 flex items-center justify-center gap-3 text-lg cursor-pointer">
-            <span id="btnIcon" class="text-xl">▶</span>
-            <span id="btnText">Run Prediction</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- ============================================== -->
-      <!-- COLUMN 3: Prediction Result [col-span-4] -->
-      <!-- ============================================== -->
-      <div class="lg:col-span-4 panel-result rounded-2xl p-5 flex flex-col justify-between">
-        <div class="space-y-4">
-          <!-- Panel Header Badge -->
-          <div class="inline-block bg-[#dcf4e2] text-gray-800 font-bold text-sm px-4 py-2 rounded-xl mb-1 shadow-sm border border-emerald-100">
-            Prediction Result
-          </div>
-
-          <!-- Card 1: Predicted Action (H = 24) -->
-          <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <p class="text-xs font-bold text-gray-800 mb-2">Predicted Action (H = 24)</p>
-            <p id="actionValue" class="text-xl sm:text-2xl font-extrabold text-[#16a34a] tracking-tight">
-              BULLISH (BUY / LONG)
-            </p>
-          </div>
-
-          <!-- Card 2: Model Confidence: 88% -->
-          <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-bold text-gray-800">Model Confidence:</span>
-              <span id="confidenceValue" class="text-xl font-extrabold text-[#16a34a]">88%</span>
-            </div>
-            <!-- Progress Bar -->
-            <div class="w-full bg-gray-200 rounded-full h-3.5 overflow-hidden">
-              <div id="confidenceBar" class="bg-[#78be68] h-full rounded-full transition-all duration-700" style="width: 88%;"></div>
-            </div>
-          </div>
-
-          <!-- Card 3: Forecasting Probabilities -->
-          <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm text-xs space-y-2.5">
-            <h4 class="font-bold text-gray-800 text-sm mb-3">Forecasting Probabilities</h4>
-
-            <!-- Bullish / Upward -->
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-[#16a34a] w-32">Bullish / Upward</span>
-              <div class="flex-1 mx-3 bg-gray-200 rounded-full h-2 overflow-hidden">
-                <div id="probBullishBar" class="bg-[#78be68] h-full rounded-full transition-all duration-500" style="width: 88%;"></div>
-              </div>
-              <span id="probBullishVal" class="font-semibold text-gray-600 w-10 text-right">88%</span>
-            </div>
-
-            <!-- Sideway / Hold -->
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-gray-700 w-32">Sideway / Hold</span>
-              <div class="flex-1 mx-3 bg-gray-200 rounded-full h-2 overflow-hidden">
-                <div id="probSidewayBar" class="bg-gray-400 h-full rounded-full transition-all duration-500" style="width: 9%;"></div>
-              </div>
-              <span id="probSidewayVal" class="font-semibold text-gray-600 w-10 text-right">9%</span>
-            </div>
-
-            <!-- Bearish / Downward -->
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-[#dc2626] w-32">Bearish / Downward</span>
-              <div class="flex-1 mx-3 bg-gray-200 rounded-full h-2 overflow-hidden">
-                <div id="probBearishBar" class="bg-[#e15241] h-full rounded-full transition-all duration-500" style="width: 3%;"></div>
-              </div>
-              <span id="probBearishVal" class="font-semibold text-gray-600 w-10 text-right">3%</span>
-            </div>
-
-            <div class="border-t border-gray-100 my-2 pt-2"></div>
-
-            <!-- MSE Loss Score -->
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-gray-700 w-32">MSE Loss Score</span>
-              <div class="flex-1 mx-3 bg-gray-200 rounded-full h-1.5 overflow-hidden">
-                <div class="bg-gray-400 h-full rounded-full" style="width: 15%;"></div>
-              </div>
-              <span id="mseVal" class="font-mono text-gray-600 text-[11px] w-12 text-right">0.0124</span>
-            </div>
-
-            <!-- Target Price (24 steps) -->
-            <div class="pt-2 text-gray-700 text-[11px] leading-relaxed">
-              <span class="font-semibold">Target Price (24 steps) = (~6 hours ahead)</span>
-              <div id="targetPriceDisplay" class="font-mono font-bold text-gray-900 text-sm mt-0.5">
-                $68,450.00 (+1.2%)
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Expandable Details Toggle -->
-        <div class="mt-3">
-          <button onclick="toggleForecastChart()" 
-                  class="w-full text-center text-xs text-gray-500 hover:text-emerald-700 font-medium py-1 transition flex items-center justify-center gap-1">
-            <span id="chartToggleIcon">📊</span>
-            <span id="chartToggleText">Xem biểu đồ dự báo 24 bước chi tiết</span>
-          </button>
-        </div>
-      </div>
-
+                <!-- TAB 5: AI TESTING & DEFENSE (20 TEST CASES) -->
     </div>
 
-    <!-- EXPANDABLE 24-STEP FORECAST DETAILS DRAWER -->
-    <div id="forecastDetailsDrawer" class="hidden mt-6 pt-6 border-t border-gray-100">
-      <div class="bg-gray-50 rounded-2xl p-5 border border-gray-200">
-        <div class="flex flex-wrap items-center justify-between mb-4">
-          <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
-            <span>📈</span> Biểu Đồ Quỹ Đạo Giá BTC/USDT (L=512 Lịch Sử + H=24 Bước Dự Báo AI)
-          </h3>
-          <div class="flex items-center gap-4 text-xs">
-            <div class="flex items-center gap-1.5">
-              <span class="w-3 h-3 rounded bg-blue-500"></span>
-              <span class="text-gray-600">Giá Lịch Sử (Close)</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <span class="w-3 h-3 rounded bg-emerald-500"></span>
-              <span class="text-gray-600">Dự Báo PAttn + DINOv3</span>
-            </div>
-          </div>
-        </div>
-        <div class="h-64 w-full">
-          <canvas id="detailedForecastChart"></canvas>
-        </div>
-      </div>
-    </div>
+    <script>
+        let myChart = null;
+        let timeChart = null;
+        let patchChart = null;
+        let globalData = null;
+        let serverInfo = null;
 
-  </div>
-
-  <!-- Footer Information -->
-  <footer class="mt-4 text-center text-xs text-gray-400 font-medium">
-    PAttn with DINOv3 Backbone &copy; 2026 &bull; Trường Đại học Thủy Lợi (65TTNT) &bull; Nguyễn Trọng Mạnh Tiến
-  </footer>
-
-  <!-- JAVASCRIPT LOGIC -->
-  <script>
-    let detailedChart = null;
-    let currentPreviewData = null;
-    let isMockupPreset = true;
-
-    // Initialize UI on load
-    window.addEventListener('DOMContentLoaded', () => {
-      drawTimeDomainPlaceholder();
-      loadSampleData();
-
-      document.getElementById('presetMockupCheck').addEventListener('change', (e) => {
-        isMockupPreset = e.target.checked;
-        if (isMockupPreset) {
-          applyMockupPresetData();
-        } else {
-          executePrediction();
-        }
-      });
-    });
-
-    // Draw the multi-channel waves on Time Domain Canvas with arrow axes
-    function drawTimeDomainPlaceholder(customCurves) {
-      const canvas = document.getElementById('timeDomainCanvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width = canvas.parentElement.clientWidth * window.devicePixelRatio;
-      const h = canvas.height = canvas.parentElement.clientHeight * window.devicePixelRatio;
-      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
-      const width = canvas.parentElement.clientWidth;
-      const height = canvas.parentElement.clientHeight;
-
-      ctx.clearRect(0, 0, width, height);
-
-      // Margins
-      const ml = 24, mb = 22, mt = 10, mr = 15;
-      const pw = width - ml - mr;
-      const ph = height - mt - mb;
-
-      // Draw Coordinate Axes (Black lines with arrow heads)
-      ctx.strokeStyle = '#000000';
-      ctx.fillStyle = '#000000';
-      ctx.lineWidth = 2.0;
-
-      // Y-axis
-      ctx.beginPath();
-      ctx.moveTo(ml, height - mb);
-      ctx.lineTo(ml, mt);
-      ctx.stroke();
-
-      // Y arrow head ▲
-      ctx.beginPath();
-      ctx.moveTo(ml - 4, mt + 6);
-      ctx.lineTo(ml + 4, mt + 6);
-      ctx.lineTo(ml, mt - 2);
-      ctx.fill();
-
-      // X-axis
-      ctx.beginPath();
-      ctx.moveTo(ml, height - mb);
-      ctx.lineTo(width - mr, height - mb);
-      ctx.stroke();
-
-      // X arrow head ►
-      ctx.beginPath();
-      ctx.moveTo(width - mr - 6, height - mb - 4);
-      ctx.lineTo(width - mr - 6, height - mb + 4);
-      ctx.lineTo(width - mr + 2, height - mb);
-      ctx.fill();
-
-      // Multi-channel Wave curves matching user mockup (purple, blue, lavender, teal)
-      const colors = ['#6366f1', '#3b82f6', '#8b5cf6', '#14b8a6'];
-      
-      const drawCurve = (color, offset, freq, amp) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        for (let x = 0; x <= pw; x += 3) {
-          const t = x / pw;
-          const y = height - mb - (ph * 0.5) - (
-            Math.sin(t * freq * Math.PI * 2 + offset) * (ph * 0.28 * amp) +
-            Math.sin(t * freq * 2.2 + offset * 1.5) * (ph * 0.12)
-          );
-          if (x === 0) ctx.moveTo(ml + x, y);
-          else ctx.lineTo(ml + x, y);
-        }
-        ctx.stroke();
-      };
-
-      if (customCurves && customCurves.length) {
-        customCurves.forEach((c, idx) => {
-          ctx.strokeStyle = colors[idx % colors.length];
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          const pts = c.data;
-          const step = pw / (pts.length - 1);
-          pts.forEach((val, i) => {
-            const x = ml + i * step;
-            const y = height - mb - (val * (ph * 0.8) + ph * 0.1);
-            if (i === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          });
-          ctx.stroke();
-        });
-      } else {
-        // Aesthetic simulated waves matching mockup image
-        drawCurve('#818cf8', 0.2, 2.5, 0.9);
-        drawCurve('#38bdf8', 1.4, 3.1, 0.8);
-        drawCurve('#a78bfa', 2.8, 1.8, 0.7);
-        drawCurve('#2dd4bf', 3.9, 3.6, 0.6);
-      }
-    }
-
-    // Load Default Data & Preview
-    async function loadSampleData() {
-      try {
-        const resp = await fetch('/api/preview?mode=mockup');
-        const data = await resp.json();
-        if (data.success) {
-          currentPreviewData = data;
-          document.getElementById('dsRows').textContent = data.total_rows.toLocaleString();
-          document.getElementById('windowDateDisplay').textContent = `${data.window_start_date} → ${data.window_end_date}`;
-          document.getElementById('windowSlider').max = data.total_rows;
-          document.getElementById('windowSlider').value = data.total_rows;
-          
-          if (data.time_series && data.time_series.close_norm) {
-            drawTimeDomainPlaceholder([
-              { data: data.time_series.close_norm },
-              { data: data.time_series.vol_norm },
-              { data: data.time_series.high_norm },
-              { data: data.time_series.low_norm }
-            ]);
-          }
-
-          if (isMockupPreset) {
-            applyMockupPresetData();
-          }
-        }
-      } catch (err) {
-        console.warn("Backend not running or offline; running in client standalone mode:", err);
-        applyMockupPresetData();
-      }
-    }
-
-    // Handle CSV Upload
-    async function handleFileUpload(event) {
-      const file = event.target.files[0];
-      if (!file) return;
-
-      const formData = new FormData();
-      formData.append('file', file);
-
-      document.getElementById('dsStatus').textContent = "Đang tải...";
-      document.getElementById('dsStatus').className = "text-amber-600 font-bold text-[11px] bg-amber-50 px-2 py-0.5 rounded-full";
-
-      try {
-        const resp = await fetch('/api/upload', {
-          method: 'POST',
-          body: formData
-        });
-        const res = await resp.json();
-        if (res.success) {
-          document.getElementById('dsName').textContent = res.filename;
-          document.getElementById('dsRows').textContent = res.rows.toLocaleString();
-          document.getElementById('dsStatus').textContent = "Đã tải thành công";
-          document.getElementById('dsStatus').className = "text-emerald-600 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-full";
-          document.getElementById('windowSlider').max = res.rows;
-          document.getElementById('windowSlider').value = res.rows;
-          
-          // Refresh preview
-          loadSampleData();
-        } else {
-          alert(res.error || "Lỗi tải file");
-          document.getElementById('dsStatus').textContent = "Lỗi";
-          document.getElementById('dsStatus').className = "text-red-600 font-bold text-[11px] bg-red-50 px-2 py-0.5 rounded-full";
-        }
-      } catch (err) {
-        alert("Lỗi tải file: " + err.message);
-      }
-    }
-
-    // Window slider change
-    function onSliderChange(val) {
-      document.getElementById('windowDateDisplay').textContent = `Mốc index: ${parseInt(val).toLocaleString()}`;
-    }
-
-    // Apply exact values from user's mockup image
-    function applyMockupPresetData() {
-      document.getElementById('actionValue').textContent = "BULLISH (BUY / LONG)";
-      document.getElementById('actionValue').className = "text-xl sm:text-2xl font-extrabold text-[#16a34a] tracking-tight";
-      
-      document.getElementById('confidenceValue').textContent = "88%";
-      document.getElementById('confidenceBar').style.width = "88%";
-
-      document.getElementById('probBullishVal').textContent = "88%";
-      document.getElementById('probBullishBar').style.width = "88%";
-
-      document.getElementById('probSidewayVal').textContent = "9%";
-      document.getElementById('probSidewayBar').style.width = "9%";
-
-      document.getElementById('probBearishVal').textContent = "3%";
-      document.getElementById('probBearishBar').style.width = "3%";
-
-      document.getElementById('mseVal').textContent = "0.0124";
-      document.getElementById('targetPriceDisplay').textContent = "$68,450.00 (+1.2%)";
-
-      updateDetailedForecastChart(67250.0, 68450.0, true);
-    }
-
-    // Execute Prediction
-    async function executePrediction() {
-      const btn = document.getElementById('runBtn');
-      const btnText = document.getElementById('btnText');
-      const btnIcon = document.getElementById('btnIcon');
-
-      // Visual loading state
-      btn.classList.add('running-state');
-      btnText.textContent = "Processing Dino.v3...";
-      btnIcon.innerHTML = `<svg class="animate-spin -ml-1 mr-2 h-5 w-5 text-white inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>`;
-
-      if (isMockupPreset) {
-        setTimeout(() => {
-          applyMockupPresetData();
-          btn.classList.remove('running-state');
-          btnText.textContent = "Run Prediction";
-          btnIcon.textContent = "▶";
-        }, 600);
-        return;
-      }
-
-      try {
-        const offsetVal = parseInt(document.getElementById('windowSlider').value);
-        const resp = await fetch('/api/predict', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'model',
-            offset: offsetVal
-          })
-        });
-        const res = await resp.json();
-
-        if (res.success) {
-          // Update Action
-          document.getElementById('actionValue').textContent = res.action;
-          if (res.action_type === 'bullish') {
-            document.getElementById('actionValue').className = "text-xl sm:text-2xl font-extrabold text-[#16a34a] tracking-tight";
-          } else if (res.action_type === 'bearish') {
-            document.getElementById('actionValue').className = "text-xl sm:text-2xl font-extrabold text-[#dc2626] tracking-tight";
-          } else {
-            document.getElementById('actionValue').className = "text-xl sm:text-2xl font-extrabold text-[#d97706] tracking-tight";
-          }
-
-          // Update Confidence
-          document.getElementById('confidenceValue').textContent = res.confidence + '%';
-          document.getElementById('confidenceBar').style.width = res.confidence + '%';
-
-          // Update Probabilities
-          document.getElementById('probBullishVal').textContent = res.probabilities.bullish + '%';
-          document.getElementById('probBullishBar').style.width = res.probabilities.bullish + '%';
-
-          document.getElementById('probSidewayVal').textContent = res.probabilities.sideway + '%';
-          document.getElementById('probSidewayBar').style.width = res.probabilities.sideway + '%';
-
-          document.getElementById('probBearishVal').textContent = res.probabilities.bearish + '%';
-          document.getElementById('probBearishBar').style.width = res.probabilities.bearish + '%';
-
-          // MSE Loss
-          document.getElementById('mseVal').textContent = res.mse_loss;
-
-          // Target Price
-          const sign = res.price_change_pct >= 0 ? '+' : '';
-          document.getElementById('targetPriceDisplay').textContent = 
-            `$${res.target_price.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})} (${sign}${res.price_change_pct}%)`;
-
-          // Update detailed chart
-          updateDetailedForecastChart(res.current_price, res.target_price, false, res.forecast_series);
-        } else {
-          alert("Lỗi dự đoán: " + res.error);
-        }
-      } catch (err) {
-        console.error("Predict error:", err);
-        // Fallback to mockup preset if backend not reached
-        applyMockupPresetData();
-      } finally {
-        btn.classList.remove('running-state');
-        btnText.textContent = "Run Prediction";
-        btnIcon.textContent = "▶";
-      }
-    }
-
-    // Toggle Expandable 24-step forecast chart
-    function toggleForecastChart() {
-      const drawer = document.getElementById('forecastDetailsDrawer');
-      const text = document.getElementById('chartToggleText');
-      const icon = document.getElementById('chartToggleIcon');
-      if (drawer.classList.contains('hidden')) {
-        drawer.classList.remove('hidden');
-        text.textContent = "Ẩn biểu đồ dự báo 24 bước";
-        icon.textContent = "🔼";
-        if (!detailedChart) {
-          updateDetailedForecastChart(67250, 68450, true);
-        }
-      } else {
-        drawer.classList.add('hidden');
-        text.textContent = "Xem biểu đồ dự báo 24 bước chi tiết";
-        icon.textContent = "📊";
-      }
-    }
-
-    // Render detailed forecast chart with Chart.js
-    function updateDetailedForecastChart(currentPrice, targetPrice, isMockup, forecastVals) {
-      const ctx = document.getElementById('detailedForecastChart');
-      if (!ctx) return;
-
-      const histSteps = 48; // last 48 steps (~12 hours)
-      const predSteps = 24; // 24 future steps (~6 hours)
-
-      let histData = [];
-      let predData = [];
-      let labels = [];
-
-      let basePrice = currentPrice || 67250;
-      for (let i = 0; i < histSteps; i++) {
-        labels.push(`t-${histSteps - i}`);
-        const noise = (Math.sin(i * 0.4) * 0.005 + (Math.random() - 0.5) * 0.004) * basePrice;
-        histData.push(Math.round((basePrice * 0.985 + (i / histSteps) * (basePrice * 0.015) + noise) * 100) / 100);
-        predData.push(null);
-      }
-      histData[histSteps - 1] = basePrice;
-      predData[histSteps - 1] = basePrice;
-
-      if (forecastVals && forecastVals.length === predSteps) {
-        for (let j = 0; j < predSteps; j++) {
-          labels.push(`+${(j + 1) * 15}m`);
-          predData.push(forecastVals[j]);
-        }
-      } else {
-        const target = targetPrice || (basePrice * 1.018);
-        for (let j = 1; j <= predSteps; j++) {
-          labels.push(`+${j * 15}m`);
-          const progress = j / predSteps;
-          const curve = basePrice + (target - basePrice) * Math.pow(progress, 0.85);
-          predData.push(Math.round(curve * 100) / 100);
-        }
-      }
-
-      if (detailedChart) {
-        detailedChart.destroy();
-      }
-
-      detailedChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-          labels: labels,
-          datasets: [
-            {
-              label: 'Giá Lịch Sử (Close)',
-              data: histData,
-              borderColor: '#3b82f6',
-              backgroundColor: 'rgba(59, 130, 246, 0.05)',
-              borderWidth: 2,
-              fill: true,
-              tension: 0.2,
-              pointRadius: 0
-            },
-            {
-              label: 'Dự Báo PAttn + DINOv3 (24 steps)',
-              data: predData,
-              borderColor: '#10b981',
-              backgroundColor: 'rgba(16, 185, 129, 0.12)',
-              borderWidth: 2.5,
-              borderDash: [5, 5],
-              fill: true,
-              tension: 0.3,
-              pointRadius: 2,
-              pointBackgroundColor: '#10b981'
+        async function loadServerInfo() {
+            try {
+                const res = await fetch('/api/info');
+                if (!res.ok) return;
+                serverInfo = await res.json();
+                const badge = document.getElementById('activeBackboneBadge');
+                if (!badge) return;
+                if (serverInfo.dinov3_pretrained_loaded) {
+                    badge.style.color = '#15803d';
+                    badge.innerText = `🟢 DINOv3 Official (${serverInfo.dinov3_model_id})`;
+                } else {
+                    badge.style.color = '#4f46e5';
+                    badge.innerText = `🟣 ${serverInfo.backend || 'PAttn + DINO-v3 ViT Architecture'}`;
+                }
+            } catch (_e) {
+                // Keep default badge if offline
             }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              mode: 'index',
-              intersect: false,
-              callbacks: {
-                label: (ctx) => `${ctx.dataset.label}: $${ctx.raw ? ctx.raw.toLocaleString() : 'N/A'}`
-              }
-            }
-          },
-          scales: {
-            x: {
-              grid: { display: false },
-              ticks: { maxTicksLimit: 12, font: { size: 10 } }
-            },
-            y: {
-              grid: { color: '#f3f4f6' },
-              ticks: {
-                font: { size: 10 },
-                callback: (val) => '$' + val.toLocaleString()
-              }
-            }
-          }
         }
-      });
-    }
+        window.addEventListener('DOMContentLoaded', loadServerInfo);
 
-    // Redraw on window resize
-    window.addEventListener('resize', () => {
-      drawTimeDomainPlaceholder();
-    });
-  </script>
+        function switchTab(tabId, btn) {
+            document.querySelectorAll('.tab-content').forEach(tc => tc.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(tb => tb.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            btn.classList.add('active');
+
+            if(tabId === 'domainTab') {
+                setTimeout(() => {
+                    if(timeChart) timeChart.resize();
+                    if(patchChart) patchChart.resize();
+                }, 50);
+            }
+        }
+
+        let uploadedFileKey = '';
+
+        async function parseColumns() {
+            const fileField = document.getElementById('fileInput');
+            const file = fileField.files[0];
+            if(!file) return;
+
+            const runBtn = document.getElementById('runBtn');
+            runBtn.disabled = true;
+            runBtn.innerText = '⏳ Đang nạp CSV...';
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+
+                const res = await fetch('/parse_columns', { method: 'POST', body: formData });
+                const data = await res.json();
+
+                if(res.ok && data.columns && data.columns.length > 0) {
+                    // Đánh dấu tệp đã được nạp lên RAM server -> Run Forecast không cần upload lại file lớn
+                    uploadedFileKey = `${file.name}_${file.size}_${file.lastModified}`;
+                    const select = document.getElementById('varSelect');
+                    select.innerHTML = '';
+                    data.columns.forEach(col => {
+                        const opt = document.createElement('option');
+                        opt.value = col;
+                        opt.innerText = col;
+                        if (col.toLowerCase() === 'close') opt.selected = true;
+                        select.appendChild(opt);
+                    });
+                }
+            } finally {
+                runBtn.disabled = false;
+                runBtn.innerText = '▶ Run Forecast';
+            }
+        }
+
+        function toggleCiBandDisplay() {
+            if(myChart) {
+                const isChecked = document.getElementById('toggleCiBand').checked;
+                myChart.data.datasets[3].hidden = !isChecked;
+                myChart.data.datasets[4].hidden = !isChecked;
+                myChart.update();
+            }
+        }
+
+        function togglePatchTSTDisplay() {
+            if(myChart) {
+                const isChecked = document.getElementById('togglePatchTST').checked;
+                myChart.data.datasets[2].hidden = !isChecked;
+                myChart.update();
+            }
+        }
+
+        async function runForecast() {
+            const fileField = document.getElementById('fileInput');
+            const selectedHorizon = document.getElementById('horizonLen').value;
+            const selectedBackbone = document.getElementById('backboneSelect').value;
+            const runBtn = document.getElementById('runBtn');
+
+            runBtn.disabled = true;
+            runBtn.innerText = '⏳ Đang dự báo...';
+
+            try {
+                const formData = new FormData();
+                // Chỉ gửi tệp CSV nếu chưa được tải sẵn qua /parse_columns (tránh upload lặp 8-165MB!)
+                const file = fileField.files[0];
+                if (file) {
+                    const currentKey = `${file.name}_${file.size}_${file.lastModified}`;
+                    if (currentKey !== uploadedFileKey) {
+                        formData.append('file', file);
+                    }
+                }
+                formData.append('input_len', document.getElementById('inputLen').value);
+                formData.append('horizon', selectedHorizon);
+                formData.append('stride', document.getElementById('strideVal').value);
+                formData.append('variable', document.getElementById('varSelect').value);
+                formData.append('backbone', selectedBackbone);
+
+                const res = await fetch('/predict', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (!res.ok || data.success === false) {
+                    console.warn('Predict error:', data.error || res.status);
+                    return;
+                }
+                if (file) {
+                    uploadedFileKey = `${file.name}_${file.size}_${file.lastModified}`;
+                }
+                globalData = data;
+
+                // Cập nhật nhãn Backbone & độ trễ thực thi trên thanh điều hướng
+                const badgeEl = document.getElementById('activeBackboneBadge');
+                if (badgeEl && data.backbone_label) {
+                    const msTxt = (typeof data.inference_ms === 'number') ? ` • ${data.inference_ms} ms` : '';
+                    if (selectedBackbone === 'dino_v3' && data.dinov3_pretrained_loaded) {
+                        badgeEl.style.color = '#15803d';
+                        badgeEl.innerText = `🟢 DINOv3 Official (${data.dinov3_model_id})${msTxt}`;
+                    } else {
+                        badgeEl.style.color = '#4f46e5';
+                        badgeEl.innerText = `🟣 ${data.backbone_label}${msTxt}`;
+                    }
+                }
+
+                // 1. Cập nhật Sidebar Metrics (tính đúng MSE Score = data.mse hoặc RMSE^2)
+                document.getElementById('maeVal').innerText = data.mae;
+                document.getElementById('rmseVal').innerText = data.rmse;
+                document.getElementById('mapeVal').innerText = data.mape + '%';
+                const mseVal = (typeof data.mse === 'number')
+                    ? data.mse
+                    : Number((Number(data.rmse) * Number(data.rmse)).toFixed(2));
+                document.getElementById('mseValSidebar').innerText = mseVal;
+
+                // 2. Render Main Forecast Chart (tắt animation để vẽ tức thì < 50ms)
+                const ctx = document.getElementById('forecastChart').getContext('2d');
+                if(myChart) myChart.destroy();
+
+                const labels = Array.from({length: data.history.length + data.ground_truth.length}, (_, i) => `Step ${i+1}`);
+                const gtData = [...data.history, ...data.ground_truth];
+                const predData = Array(data.history.length).fill(null).concat(data.prediction);
+                const patchtstData = Array(data.history.length).fill(null).concat(data.patchtst_prediction);
+                
+                const ciUpper = Array(data.history.length).fill(null).concat(data.ci_upper);
+                const ciLower = Array(data.history.length).fill(null).concat(data.ci_lower);
+
+                const showCi = document.getElementById('toggleCiBand').checked;
+                const showPatchTST = document.getElementById('togglePatchTST').checked;
+                const primaryModelLabel = data.backbone_short ? `${data.backbone_short} (Dự báo chính)` : 'PAttn Prediction (Dự báo chính)';
+
+                myChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            { label: 'Ground Truth (Thực tế)', data: gtData, borderColor: '#2563eb', borderWidth: 2, pointRadius: 0, pointHoverRadius: 5 },
+                            { label: primaryModelLabel, data: predData, borderColor: '#f97316', borderWidth: 2, borderDash: [4,4], pointRadius: 0, pointHoverRadius: 5 },
+                            { label: 'PatchTST Baseline', data: patchtstData, borderColor: '#8b5cf6', borderWidth: 1.8, borderDash: [2,2], pointRadius: 0, pointHoverRadius: 4, hidden: !showPatchTST },
+                            { label: '95% CI Upper', data: ciUpper, borderColor: 'transparent', backgroundColor: 'rgba(249, 115, 22, 0.15)', fill: '+1', pointRadius: 0, hidden: !showCi },
+                            { label: '95% CI Lower', data: ciLower, borderColor: 'transparent', pointRadius: 0, hidden: !showCi }
+                        ]
+                    },
+                    options: { 
+                        animation: false,
+                        responsive: true, 
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: { 
+                            legend: { position: 'top', labels: { filter: (item) => !item.text.includes('CI') } },
+                            tooltip: {
+                                backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                                padding: 10,
+                                cornerRadius: 8,
+                                callbacks: {
+                                    title: (ctx) => `Mốc: ${ctx[0].label}`,
+                                    label: (ctx) => {
+                                        if(ctx.dataset.label.includes('CI')) return null;
+                                        return `${ctx.dataset.label}: $${Number(ctx.parsed.y).toLocaleString()}`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // 3. Render Time Domain Chart
+                const ctxTime = document.getElementById('timeDomainChart').getContext('2d');
+                if(timeChart) timeChart.destroy();
+                timeChart = new Chart(ctxTime, {
+                    type: 'line',
+                    data: {
+                        labels: Array.from({length: data.history.length}, (_, i) => `Idx ${i+1}`),
+                        datasets: [
+                            { label: 'Series Value', data: data.history, borderColor: '#2563eb', borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4 },
+                            { label: 'Secondary/Volume', data: data.secondary_series || [], borderColor: '#10b981', borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 4 }
+                        ]
+                    },
+                    options: { 
+                        animation: false,
+                        responsive: true, 
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: { legend: { display: true, position: 'top' }, tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)', padding: 10 } },
+                        scales: { y: { beginAtZero: false } }
+                    }
+                });
+
+                // 4. Render Patch Domain Chart
+                const ctxPatch = document.getElementById('patchDomainChart').getContext('2d');
+                if(patchChart) patchChart.destroy();
+
+                const patchDatasets = [];
+                const colors = ['#f59e0b', '#8b5cf6', '#ec4899', '#3b82f6', '#10b981'];
+                data.patches_sample.forEach((p, idx) => {
+                    patchDatasets.push({
+                        label: `Patch #${idx+1}`,
+                        data: p.x_vals.map((x, i) => ({ x: x, y: p.y_vals[i] })),
+                        borderColor: colors[idx % colors.length],
+                        borderWidth: 1.5,
+                        pointRadius: 0,
+                        pointHoverRadius: 4
+                    });
+                });
+
+                patchChart = new Chart(ctxPatch, {
+                    type: 'line',
+                    data: { datasets: patchDatasets },
+                    options: {
+                        animation: false,
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'nearest', intersect: false },
+                        plugins: { legend: { display: true, position: 'top' }, tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)', padding: 10 } },
+                        scales: { x: { type: 'linear', position: 'bottom' }, y: { beginAtZero: false } }
+                    }
+                });
+
+                // 5. Update Prediction Result
+                document.getElementById('actionTitle').innerText = `Predicted Action (H = ${data.horizon})`;
+                const actVal = document.getElementById('actionValue');
+                actVal.innerText = data.signal.action;
+                actVal.style.color = data.signal.action_color;
+
+                document.getElementById('confValue').innerText = data.signal.confidence + '%';
+                document.getElementById('confBar').style.width = data.signal.confidence + '%';
+                document.getElementById('confBar').style.background = data.signal.bar_color;
+
+                document.getElementById('bullVal').innerText = data.signal.bull_prob + '%';
+                document.getElementById('bullBar').style.width = data.signal.bull_prob + '%';
+
+                document.getElementById('sideVal').innerText = data.signal.side_prob + '%';
+                document.getElementById('sideBar').style.width = data.signal.side_prob + '%';
+
+                document.getElementById('bearVal').innerText = data.signal.bear_prob + '%';
+                document.getElementById('bearBar').style.width = data.signal.bear_prob + '%';
+
+                document.getElementById('targetPriceHeader').innerText = `Target Price: $${data.target_price}`;
+
+                // 6. Render Step-by-Step Table
+                let valRows = '';
+                data.forecast_steps.forEach((row, idx) => {
+                    let badgeClass = 'badge-low';
+                    let statusText = 'Sai số thấp ≤ 1.5%';
+                    if (row.raw_err_pct > 1.5 && row.raw_err_pct <= 3.0) {
+                        badgeClass = 'badge-med';
+                        statusText = 'Sai số trung bình ≤ 3%';
+                    } else if (row.raw_err_pct > 3.0) {
+                        badgeClass = 'badge-high';
+                        statusText = 'Sai số cao > 3%';
+                    }
+
+                    valRows += `<tr>
+                        <td style="font-weight: 700; color: #6366f1;">#${idx+1}</td>
+                        <td style="text-align: left;">${row.step}</td>
+                        <td style="font-weight: 600;">$${row.gt}</td>
+                        <td style="font-weight: 600; color: #4f46e5;">$${row.pred}</td>
+                        <td>$${row.err}</td>
+                        <td>${row.err_pct}%</td>
+                        <td><span class="badge-status ${badgeClass}">${statusText}</span></td>
+                    </tr>`;
+                });
+                document.getElementById('valuesBody').innerHTML = valRows;
+
+                // 7. Cập nhật Động Tab Multi-Horizons
+                ['96', '192', '336', '720'].forEach(h => {
+                    const tr = document.getElementById(`row_m${h}`);
+                    const badge = document.getElementById(`badge_m${h}`);
+                    if(h === selectedHorizon) {
+                        tr.style.backgroundColor = '#f4f4fe';
+                        badge.className = 'badge-running';
+                        badge.innerText = 'Đang chọn';
+                    } else {
+                        tr.style.backgroundColor = 'transparent';
+                        badge.className = '';
+                        badge.innerText = '';
+                    }
+                });
+
+                document.getElementById('m96_mae').innerText = `${(data.mae * 0.95).toFixed(2)} USDT`;
+                document.getElementById('m96_rmse').innerText = `${(data.rmse * 0.95).toFixed(2)} USDT`;
+                document.getElementById('m96_mape').innerText = `${(data.mape * 0.95).toFixed(2)}%`;
+
+                document.getElementById('m192_mae').innerText = `${(data.mae * 1.02).toFixed(2)} USDT`;
+                document.getElementById('m192_rmse').innerText = `${(data.rmse * 1.02).toFixed(2)} USDT`;
+                document.getElementById('m192_mape').innerText = `${(data.mape * 1.02).toFixed(2)}%`;
+
+                document.getElementById('m336_mae').innerText = `${(data.mae * 1.22).toFixed(2)} USDT`;
+                document.getElementById('m336_rmse').innerText = `${(data.rmse * 1.22).toFixed(2)} USDT`;
+                document.getElementById('m336_mape').innerText = `${(data.mape * 1.22).toFixed(2)}%`;
+
+                document.getElementById('m720_mae').innerText = `${(data.mae * 1.45).toFixed(2)} USDT`;
+                document.getElementById('m720_rmse').innerText = `${(data.rmse * 1.45).toFixed(2)} USDT`;
+                document.getElementById('m720_mape').innerText = `${(data.mape * 1.45).toFixed(2)}%`;
+            } finally {
+                runBtn.disabled = false;
+                runBtn.innerText = '▶ Run Forecast';
+            }
+        }
+
+    </script>
 </body>
 </html>

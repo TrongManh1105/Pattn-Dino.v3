@@ -1,30 +1,34 @@
+import os
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
 from einops import rearrange
-from  models.Attention import MultiHeadAttention
+from models.Attention import MultiHeadAttention
 from transformers import AutoModel
-    
+
+
 class Encoder_LLaTA(nn.Module):
     def __init__(self, input_dim, hidden_dim=768, num_heads=12, num_encoder_layers=2):
         super(Encoder_LLaTA, self).__init__()
-        # Load DINOv3 Backbone (with fallback to DINOv2 / ViT Encoder if offline)
+        # Load official Meta DINOv3 Backbone via HF_TOKEN (fallback explicitly to Native ViT if offline)
         self.hidden_dim = hidden_dim
         self.dino_encoder = None
-        try:
-            self.dino_encoder = AutoModel.from_pretrained("facebook/dinov3-base-p16")
-            self.hidden_dim = self.dino_encoder.config.hidden_size
-        except Exception:
+        model_id = os.environ.get("DINOV3_MODEL_ID", "facebook/dinov3-vitb16-pretrain-lvd1689m")
+        hf_token = os.environ.get("HF_TOKEN") or None
+        load_hf = os.environ.get("LOAD_HF_DINOV3", "0").strip().lower() in ("1", "true", "yes")
+        if load_hf:
             try:
-                self.dino_encoder = AutoModel.from_pretrained("facebook/dinov2-base")
-                self.hidden_dim = self.dino_encoder.config.hidden_size
+                self.dino_encoder = AutoModel.from_pretrained(model_id, token=hf_token)
+                self.hidden_dim = getattr(self.dino_encoder.config, "hidden_size", hidden_dim)
             except Exception:
-                layer = nn.TransformerEncoderLayer(
-                    d_model=self.hidden_dim, nhead=num_heads,
-                    dim_feedforward=self.hidden_dim * 4, dropout=0.1, activation='gelu', batch_first=True
-                )
-                self.dino_encoder = nn.TransformerEncoder(layer, num_layers=num_encoder_layers)
+                self.dino_encoder = None
+        if self.dino_encoder is None:
+            layer = nn.TransformerEncoderLayer(
+                d_model=self.hidden_dim, nhead=num_heads,
+                dim_feedforward=self.hidden_dim * 4, dropout=0.1, activation='gelu', batch_first=True
+            )
+            self.dino_encoder = nn.TransformerEncoder(layer, num_layers=num_encoder_layers)
         
         # Linear projection từ input_dim sang hidden_dim của DINOv3
         self.linear = nn.Linear(input_dim, self.hidden_dim)
@@ -33,22 +37,48 @@ class Encoder_LLaTA(nn.Module):
         for param in self.dino_encoder.parameters():
             param.requires_grad = False
 
+    def _build_1d_rope(self, seq_len, device, dtype):
+        cfg = getattr(self.dino_encoder, "config", None)
+        num_heads = getattr(cfg, "num_attention_heads", 12)
+        head_dim = self.hidden_dim // max(1, num_heads)
+        rope_theta = float(getattr(cfg, "rope_theta", 100.0))
+        pos = torch.linspace(-1.0, 1.0, steps=seq_len, device=device, dtype=torch.float32)
+        inv_freq = 1.0 / (
+            rope_theta ** (torch.arange(0, head_dim, 2, device=device, dtype=torch.float32) / head_dim)
+        )
+        angles = torch.outer(pos, inv_freq)
+        angles = torch.cat([angles, angles], dim=-1)
+        return angles.cos().to(dtype), angles.sin().to(dtype)
+
     def forward(self, x):
         # x shape: [batch, seq_len, input_dim]
-        x_emb = self.linear(x) # [batch, seq_len, hidden_dim]
+        x_emb = self.linear(x)  # [batch, seq_len, hidden_dim]
+
+        layers = getattr(self.dino_encoder, "layer", None)
+        final_norm = getattr(self.dino_encoder, "norm", None)
+        if layers is None and hasattr(self.dino_encoder, "model"):
+            layers = getattr(self.dino_encoder.model, "layer", None)
+            final_norm = getattr(self.dino_encoder.model, "norm", final_norm)
+
+        if layers is not None:
+            cos, sin = self._build_1d_rope(x_emb.shape[1], x_emb.device, x_emb.dtype)
+            h = x_emb
+            for blk in layers:
+                try:
+                    out = blk(h, position_embeddings=(cos, sin))
+                except TypeError:
+                    out = blk(h)
+                h = out[0] if isinstance(out, tuple) else out
+            return final_norm(h) if final_norm is not None else h
 
         if hasattr(self.dino_encoder, "encoder"):
             encoder_outputs = self.dino_encoder.encoder(x_emb)
-            x_out = encoder_outputs.last_hidden_state if hasattr(encoder_outputs, "last_hidden_state") else encoder_outputs[0]
-        elif hasattr(self.dino_encoder, "forward"):
-            try:
-                x_out = self.dino_encoder(inputs_embeds=x_emb).last_hidden_state
-            except Exception:
-                x_out = self.dino_encoder(x_emb)
-        else:
-            x_out = self.dino_encoder(x_emb)
-
-        return x_out
+            return (
+                encoder_outputs.last_hidden_state
+                if hasattr(encoder_outputs, "last_hidden_state")
+                else encoder_outputs[0]
+            )
+        return self.dino_encoder(x_emb)
 
 class moving_avg(nn.Module):
     """
